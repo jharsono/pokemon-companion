@@ -77,7 +77,10 @@ STATES = ("idle", "walk")
 MENU_TIMEOUT = 8.0         # s without a click or a turn before the menu closes
 DOUBLE_CLICK = 0.4         # s between two clicks that open the order screen
 LABEL_ID = "name"
-LABEL_FONT = "tiny"        # 5x6 px: room for the sprite and a name on 72 px
+TITLE_ID = "title"
+LABEL_FONT = "condensed"   # the narrowest font whose lowercase letters keep their holes
+TITLE_FONT = "small"       # for the row above the label
+TITLE_Y, LABEL_Y = -2, 5   # tops of the two rows. The fonts leave blank rows on top.
 LABEL_GAP = 2              # px between the parked sprite and its name
 LABEL_SCROLL = 900         # px/min: a name too long for the panel scrolls
 LABEL_SCROLL_DELAY = 800   # ms before the scroll starts, to show the start
@@ -89,7 +92,8 @@ CANCEL_BUTTON = "back"
 BUTTONS = {0: "ok", 1: "back", 2: "start"}   # ButtonEvent.button
 STATE_FILE = "companion-state.json"
 ORDERS = ("name", "number")        # how the menu lists the Pokémon
-ORDER_TITLES = {"name": "Order: A to Z", "number": "Order: by number"}
+ORDER_TITLE = "Sort by"
+ORDER_NAMES = {"name": "A to Z", "number": "Number"}
 INPUT_BACKOFF_MAX = 30.0   # s between attempts to reconnect the input stream
 READ_TIMEOUT = 60.0        # s of silence on the input stream before a ping
                            # checks that the bar is still there
@@ -653,10 +657,14 @@ def ordered(index, order):
     return sorted(index)
 
 
+def number_tag(entry):
+    return "#%03d" % entry["number"]
+
+
 def title(index, slug, order):
-    """The name as the menu shows it. By number, the number goes in front."""
-    name = index[slug]["name"]
-    return "#%03d %s" % (index[slug]["number"], name) if order == "number" else name
+    """The name for the terminal. By number, the number goes in front."""
+    entry = index[slug]
+    return "%s %s" % (number_tag(entry), entry["name"]) if order == "number" else entry["name"]
 
 
 class Menu:
@@ -774,21 +782,30 @@ class Menu:
         """Seconds until the menu times out, or None while it is closed."""
         return None if not self.open else max(0.0, self.open_until - now)
 
-    def label(self):
+    def labels(self):
         """The text beside the parked sprite while the menu is open: the
-        Pokémon's name, or the order screen's title."""
+        Pokémon's name, under its number when the list is in that order. On
+        the order screen, the order shown under a title."""
         if self.screen == "order":
-            text = ORDER_TITLES[self.order]
-        else:
-            text = title(self.index, self.sprite.slug, self.order)
+            return self._rows(ORDER_TITLE, ORDER_NAMES[self.order])
+        entry = self.index[self.sprite.slug]
+        if self.order == "number":
+            return self._rows(number_tag(entry), entry["name"])
+        return [self._text(LABEL_ID, entry["name"], LABEL_FONT, H // 2, "mid_left")]
+
+    def _rows(self, top, bottom):
+        return [self._text(TITLE_ID, top, TITLE_FONT, TITLE_Y, "top_left"),
+                self._text(LABEL_ID, bottom, LABEL_FONT, LABEL_Y, "top_left")]
+
+    def _text(self, element_id, text, font, y, align):
         return {
-            "id": LABEL_ID,
+            "id": element_id,
             "type": "text",
             "text": text,
-            "font": LABEL_FONT,
+            "font": font,
             "x": self.sprite.w + LABEL_GAP,
-            "y": H // 2,
-            "align": "mid_left",
+            "y": y,
+            "align": align,
             "width": W - (self.sprite.w + LABEL_GAP),
             "scroll_rate": LABEL_SCROLL,
             "scroll_start_delay": LABEL_SCROLL_DELAY,
@@ -838,7 +855,7 @@ def run(bar, sprite, priority, once=False, menu=None, inputs=None):
                     pusher.use(shown)
         elements = [companion.step(now)]
         if menu and menu.open:
-            elements.append(menu.label())
+            elements.extend(menu.labels())
 
         if not pusher.step(elements, now):
             if once and pusher.offline is not None:

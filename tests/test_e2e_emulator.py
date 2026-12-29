@@ -284,7 +284,9 @@ def _label(emulator):
 
 
 def _names(emulator):
-    return [e["text"] for e in _label(emulator)]
+    """The label texts from top to bottom. A redraw keeps an element's place in
+    the list, so the list order says nothing about the rows."""
+    return [e["text"] for e in sorted(_label(emulator), key=lambda e: e["y"])]
 
 
 def _closed(emulator):
@@ -351,16 +353,16 @@ def test_a_double_click_sets_the_order_on_the_bar(emulator, tmp_path):
         _wait_until(lambda: _drawn(emulator), 10, "the companion to be drawn")
         _press(emulator, "ok")
         _press(emulator, "ok")
-        _wait_until(lambda: _names(emulator) == ["Order: A to Z"], 5, "the order screen")
+        _wait_until(lambda: _names(emulator) == ["Sort by", "A to Z"], 5, "the order screen")
         _press(emulator, "up")
-        _wait_until(lambda: _names(emulator) == ["Order: by number"], 5, "the wheel to flip the order")
+        _wait_until(lambda: _names(emulator) == ["Sort by", "Number"], 5, "the wheel to flip the order")
         time.sleep(app.DOUBLE_CLICK)
         _press(emulator, "ok")
         _wait_until(lambda: _closed(emulator), 5, "the order screen to close")
         assert app.load_state(state) == {"pokemon": "pikachu", "order": "number"}
         time.sleep(app.DOUBLE_CLICK)
         _press(emulator, "ok")
-        _wait_until(lambda: _names(emulator) == ["#025 Pikachu"], 5, "the chooser to count")
+        _wait_until(lambda: _names(emulator) == ["#025", "Pikachu"], 5, "the chooser to count")
         _press(emulator, "back")
         _wait_until(lambda: _closed(emulator), 5, "the chooser to close")
     finally:
@@ -390,3 +392,43 @@ def test_emulator_log_is_clean(emulator):
     """Last on purpose: it reads the log every other test wrote."""
     log = emulator.log()
     assert "error" not in log.lower(), log
+
+
+def test_label_font_draws_an_e_with_a_hole():
+    # The emulator's atlas holds the firmware's own glyph bitmaps. In the
+    # two smallest fonts the "e" has no hole and reads as a squiggle.
+    atlas = json.loads((_emulator_dir() / "public" / "fonts" / "font-atlas.json").read_text())
+    glyph = atlas[app.LABEL_FONT]["glyphs"][str(ord("e"))]
+    rows = [bin(int(row, 16))[2:].zfill(len(row) * 4)[:glyph["w"]] for row in glyph["rows"]]
+    cols = ["".join(col) for col in zip(*rows)]
+    # A hole is an unlit pixel with a lit one somewhere on all four sides.
+    holes = [(x, y) for y, row in enumerate(rows) for x, col in enumerate(cols)
+             if row[x] == "0" and "1" in row[:x] and "1" in row[x + 1:]
+             and "1" in col[:y] and "1" in col[y + 1:]]
+    assert holes
+
+
+def test_order_screen_fits_beside_the_widest_pokemon():
+    atlas = json.loads((_emulator_dir() / "public" / "fonts" / "font-atlas.json").read_text())
+    index = app.load_index(APP_DIR / "sprites")
+    room = app.W - app.LABEL_GAP - max(e["colors"]["default"]["w"] for e in index.values())
+    for font, texts in ((app.TITLE_FONT, [app.ORDER_TITLE]), (app.LABEL_FONT, app.ORDER_NAMES.values())):
+        for text in texts:
+            assert sum(atlas[font]["glyphs"][str(ord(c))]["adv"] for c in text) <= room, text
+
+
+def _lit_rows(atlas, font, text, y):
+    """The first and last panel row that `text` lights when its top is at `y`."""
+    ascent = {"small": 7, "condensed": 9}[font]      # the firmware's, from the emulator's atlas.js
+    glyphs = [atlas[font]["glyphs"][str(ord(c))] for c in text if c != " "]
+    top = y + ascent - atlas[font]["ascent"]
+    return min(top + g["oy"] for g in glyphs), max(top + g["oy"] + g["h"] for g in glyphs) - 1
+
+
+def test_two_rows_fit_the_panel_with_the_tails_of_the_letters():
+    atlas = json.loads((_emulator_dir() / "public" / "fonts" / "font-atlas.json").read_text())
+    names = [e["name"] for e in app.load_index(APP_DIR / "sprites").values()]
+    first, title_last = _lit_rows(atlas, app.TITLE_FONT, app.ORDER_TITLE + "#0123456789", app.TITLE_Y)
+    label_first, last = _lit_rows(atlas, app.LABEL_FONT, "".join(names + list(app.ORDER_NAMES.values())), app.LABEL_Y)
+    assert first >= 0 and last < app.H
+    assert label_first > title_last + 1      # a dark row between the two

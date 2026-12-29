@@ -40,9 +40,11 @@ otherwise.
 `tools/convert_sprites.py` converts the GIFs to PNG frames once, at build
 time, for compatibility with the bar. The frames are at most 16 px tall. The
 converter crops each sprite to the pixels it uses across idle and walk, and
-scales it to fit the panel height. It writes the GIF's frame timing into
-`sprites/index.json`, with the Pokédex number and name from the extension's
-`pokemon-data.ts`.
+scales it to fit the panel height. Each LED has its own light level, so the
+converter blends the pixels that the smaller size loses into intermediate
+levels, and corrects the colours for the panel's gamma. It writes the GIF's
+frame timing into `sprites/index.json`, with the Pokédex number and name from
+the extension's `pokemon-data.ts`.
 
 At run time the app uploads only the chosen Pokémon's frames. Then it redraws
 one `image` element whenever the frame or the position changes, about eight
@@ -101,5 +103,5 @@ and Game Freak. This project uses the sprites only as a non-commercial fan
 project. We claim no ownership of them. Their licence does not allow commercial
 use.
 
-`tools/convert_sprites.py` does the conversion (crop, scale to 16 px, binary
-alpha).
+`tools/convert_sprites.py` does the conversion (crop, scale to 16 px, blend,
+binary alpha).
