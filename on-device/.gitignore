@@ -17,7 +17,7 @@ dist
 *.sw?
 
 # Written by tools/package_on_device.py
-src/images/pokemon
+src/appmeta/pokemon
 src/pokedex.ts
 
 # Written by the emulator

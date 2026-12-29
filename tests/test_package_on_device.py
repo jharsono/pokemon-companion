@@ -26,9 +26,17 @@ def test_every_frame_is_copied_unchanged(packaged):
     for slug in index:
         for pose, source in pod.POSES.items():
             for i in range(pod.FRAMES):
-                copied = packaged / "images" / "pokemon" / f"{slug}-{pose}_{i}.png"
+                copied = packaged / "appmeta" / "pokemon" / slug[0] / f"{slug}-{pose}_{i}.png"
                 assert copied.read_bytes() == (SPRITES / "gen1" / slug / "default" / f"{source}_{i}.png").read_bytes()
     assert len(list(packaged.rglob("*.png"))) == len(index) * len(pod.POSES) * pod.FRAMES
+
+
+def test_no_folder_is_large(packaged):
+    # The bar searches a folder from the start for every draw, so a large one makes the app slow.
+    folders = [packaged, *(p for p in packaged.rglob("*") if p.is_dir())]
+    assert max(len(list(folder.iterdir())) for folder in folders) <= 150
+    # The emulator refuses a package with more than 1000 files and folders.
+    assert len(list(packaged.rglob("*"))) < 980
 
 
 def test_the_table_lists_every_pokemon(packaged):
@@ -40,7 +48,7 @@ def test_the_table_lists_every_pokemon(packaged):
 
 
 def test_stale_frames_are_removed(tmp_path):
-    stale = tmp_path / "images" / "pokemon" / "missingno-idle_left_0.png"
+    stale = tmp_path / "appmeta" / "pokemon" / "m" / "missingno-idle_0.png"
     stale.parent.mkdir(parents=True)
     stale.write_bytes(b"")
     pod.package(SPRITES, tmp_path)

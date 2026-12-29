@@ -158,6 +158,18 @@ def test_a_double_click_shows_two_rows_and_the_wheel_flips_the_order(running):
     _close_menu(running, "back")
 
 
+def test_the_setup_page_sets_how_long_the_menu_stays(running):
+    try:
+        assert _cli("settings", "set", "menu_seconds=3", "speed=fast", "--restart")["ok"]
+        _wait_until(lambda: _pixels(running), "the first frame")
+        _open_menu(running)
+        opened = time.monotonic()
+        _wait_until(lambda: not _menu(running), "the menu to close", timeout=6)
+        assert 2.5 < time.monotonic() - opened < 4.5
+    finally:
+        _cli("settings", "reset")
+
+
 def test_back_quits_the_app_when_the_menu_is_closed(running):
     _cli("press", "back")
     _wait_until(lambda: any("exited: finished" in line["text"] for line in _log()), "the app to end")

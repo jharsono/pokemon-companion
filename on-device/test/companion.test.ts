@@ -26,11 +26,11 @@ test("it starts inside the panel, on the bottom row", () => {
 test("it walks at the walking speed and alternates its two frames", () => {
   const c = walking();
   const start = c.step(0);
-  assert.equal(start.path, "images/pikachu-walk_right_0.png");
+  assert.equal(start.path, "appmeta/pokemon/p/pikachu-walk_right_0.png");
   const later = c.step(500);
   assert.equal(later.x, start.x + WALK_SPEED / 2);
-  assert.equal(later.path, "images/pikachu-walk_right_1.png");
-  assert.equal(c.step(700).path, "images/pikachu-walk_right_0.png");
+  assert.equal(later.path, "appmeta/pokemon/p/pikachu-walk_right_1.png");
+  assert.equal(c.step(700).path, "appmeta/pokemon/p/pikachu-walk_right_0.png");
 });
 
 test("it turns around at both edges and never leaves the panel", () => {
@@ -41,7 +41,7 @@ test("it turns around at both edges and never leaves the panel", () => {
     assert.ok(el.x >= 0 && el.x <= PANEL_W - PIKACHU.w);
     seen.add(el.path.replace(/_\d.png$/, ""));
   }
-  for (const pose of ["walk_right", "walk_left"]) assert.ok(seen.has(`images/pikachu-${pose}`));
+  for (const pose of ["walk_right", "walk_left"]) assert.ok(seen.has(`appmeta/pokemon/p/pikachu-${pose}`));
 });
 
 test("it alternates between walking and idling", () => {
@@ -72,4 +72,26 @@ test("the wait is never longer than a frame and never zero", () => {
     const wait = c.wait(now);
     assert.ok(wait >= 10 && wait <= 300, String(wait));
   }
+});
+
+test("a change that comes due during a draw is not slept through", () => {
+  const c = walking();
+  c.park(0);
+  // The timer fires just before the frame changes at 300, and the draw ends just after.
+  assert.match(c.step(297).path, /idle_0/);
+  assert.equal(c.wait(309), 10);
+  assert.match(c.step(319).path, /idle_1/);
+});
+
+test("the time a draw takes does not slow the walk", () => {
+  const c = walking();
+  c.step(0);
+  assert.ok(Math.abs(c.wait(60) - (1000 / WALK_SPEED - 60)) < 1);
+});
+
+test("the speed is the one it is given", () => {
+  const c = new Companion(PIKACHU, fixed(0.5, 0, 0.9, 0.5), 0, 10);
+  const start = c.step(0).x;
+  assert.equal(c.step(1000).x, start + 10);
+  assert.ok(Math.abs(c.wait(1000) - 100) < 1);
 });

@@ -19,18 +19,24 @@ export function changes<E extends Element>(sent: Map<string, string>, wanted: re
 export class Screen {
   private readonly base: string;
   private sent = new Map<string, string>();
+  private unknown = false;
 
   constructor(base: string) {
     this.base = base;
   }
 
-  /** Send everything again next time: the bar may have cleared the panel. */
-  forget(): void {
-    this.sent.clear();
+  /** Clear the panel and send everything again next time: the bar may have cleared it, or not. */
+  reset(): void {
+    this.unknown = true;
   }
 
   /** Throws when the bar refuses. What did arrive is remembered. */
   async show(wanted: readonly Element[]): Promise<void> {
+    if (this.unknown) {
+      await this.request("DELETE", {}, 400); // the answer when there is nothing to clear
+      this.unknown = false;
+      this.sent.clear();
+    }
     const { draw, remove } = changes(this.sent, wanted);
     if (remove.length > 0) {
       await this.request("DELETE", { element_ids: remove });
@@ -42,11 +48,11 @@ export class Screen {
     }
   }
 
-  private async request(method: string, body: object): Promise<void> {
+  private async request(method: string, body: object, harmless?: number): Promise<void> {
     const res = await fetch(this.base + DRAW_URL, {
       method,
       body: JSON.stringify({ application_name: manifest.id, ...body }),
     });
-    if (!res.ok) throw new Error(`${method} ${DRAW_URL}: HTTP ${res.status}`);
+    if (!res.ok && res.status !== harmless) throw new Error(`${method} ${DRAW_URL}: HTTP ${res.status}`);
   }
 }

@@ -141,3 +141,15 @@ test("by number, the number sits in its own row and a variant follows its base f
   assert.ok(top!.y < bottom!.y);
   assert.notEqual(top!.id, bottom!.id);
 });
+
+test("the timeout is the one it is given, after a click and after a turn", () => {
+  const m = new Menu(DEX, { pokemon: "mew", order: "name" }, () => {}, 20_000);
+  m.click(0);
+  m.expire(19_999);
+  assert.ok(m.open);
+  m.turn(1, 19_999);
+  m.expire(39_998);
+  assert.ok(m.open);
+  m.expire(39_999);
+  assert.equal(m.open, false);
+});

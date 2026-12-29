@@ -15,6 +15,14 @@ The app has the same sprites, walk and chooser as `pokemon-companion/app.py`:
 
 The bar keeps the Pokémon and the order when the app closes.
 
+The Setup page of the app, on the bar and in its web interface, has two settings.
+The app reads them when it starts:
+
+| Setting | Values |
+| --- | --- |
+| Walk speed | Slow, Normal, Fast |
+| Menu time, s | 3 to 30 seconds without input before the menu closes |
+
 ## Build and install
 
 The build uses the official

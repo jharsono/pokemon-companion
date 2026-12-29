@@ -4,7 +4,9 @@ import { Menu, type Choice } from "./menu.ts";
 import { ROWS } from "./pokedex.ts";
 import type { Pokemon } from "./pokemon.ts";
 import { Screen } from "./screen.ts";
+import { DEFAULTS, loadSettings } from "./settings.ts";
 
+const BAR = `http://${__BUSY_ADDR__}`;
 const STORE_KEY = "choice";
 const RETRY_MS = 2000; // between attempts while the bar refuses to draw
 
@@ -21,12 +23,16 @@ function saveChoice(choice: Choice): void {
 }
 
 /** The bar runs this file once, from top to bottom. The input listener and the timer keep the app alive. */
-function main(): void {
+async function main(): Promise<void> {
+  const settings = await loadSettings(BAR).catch((err: unknown) => {
+    report("settings", err);
+    return DEFAULTS;
+  });
   const dex: Pokemon[] = ROWS.map(([slug, number, name, w, h]) => ({ slug, number, name, w, h }));
   const clock = steadyClock(Date.now);
-  const screen = new Screen(`http://${__BUSY_ADDR__}`);
-  const menu = new Menu(dex, loadChoice(), saveChoice);
-  let companion = new Companion(menu.pokemon, Math.random, clock());
+  const screen = new Screen(BAR);
+  const menu = new Menu(dex, loadChoice(), saveChoice, settings.menuTimeout);
+  let companion = new Companion(menu.pokemon, Math.random, clock(), settings.speed);
   let parked = false;
   let timer: ReturnType<typeof setTimeout> | undefined;
   let drawing = false;
@@ -35,7 +41,7 @@ function main(): void {
   /** Give the panel the Pokémon and the pose the menu asks for. */
   function follow(now: number): void {
     if (companion.pokemon === menu.pokemon && parked === menu.open) return;
-    companion = new Companion(menu.pokemon, Math.random, now);
+    companion = new Companion(menu.pokemon, Math.random, now, settings.speed);
     parked = menu.open;
     if (parked) companion.park(now);
   }
@@ -70,8 +76,8 @@ function main(): void {
     } else if (event.key !== "back") {
       menu.click(now);
     } else {
-      // Firmware 1.3.1 clears the panel on BACK.
-      screen.forget();
+      // Some firmware clears the panel on BACK, such as 1.3.1, and some does not, such as 1.6.2.
+      screen.reset();
       if (!menu.back()) {
         stopped = true;
         if (timer !== undefined) clearTimeout(timer);
@@ -85,4 +91,4 @@ function main(): void {
   void tick();
 }
 
-main();
+void main();

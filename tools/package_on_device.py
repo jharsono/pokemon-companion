@@ -23,7 +23,7 @@ FRAME_MS = 300               # how long each frame lasts, in src/pokemon.ts too
 
 
 def package(sprites, src):
-    """Write images/pokemon/ and pokedex.ts under `src`. Returns the number of Pokémon."""
+    """Write appmeta/pokemon/ and pokedex.ts under `src`. Returns the number of Pokémon."""
     index = json.loads((sprites / "index.json").read_text(encoding="utf-8"))
     rows = []
     for slug, entry in sorted(index.items()):
@@ -33,16 +33,19 @@ def package(sprites, src):
                 raise ValueError(f"{slug} {pose}: the app needs {FRAMES} frames of {FRAME_MS} ms")
         rows.append([slug, entry["number"], entry["name"], info["w"], info["h"]])
 
-    images = src / "images" / "pokemon"
+    images = src / "appmeta" / "pokemon"
     if images.exists():
         shutil.rmtree(images)
     images.mkdir(parents=True)
-    # The build drops folders below images/, so the Pokémon is in the file name.
+    # The bar searches a folder from the start for every draw, so each first letter has its own small folder.
+    # The build keeps the folders below appmeta/ and drops those below images/.
     for slug, entry in index.items():
+        folder = images / slug[0]
+        folder.mkdir(exist_ok=True)
         for pose, source in POSES.items():
             for i, name in enumerate(entry["colors"]["default"]["states"][source]["frames"]):
                 shutil.copyfile(sprites / f"gen{entry['gen']}" / slug / "default" / name,
-                                images / f"{slug}-{pose}_{i}.png")
+                                folder / f"{slug}-{pose}_{i}.png")
 
     lines = ",\n".join("  " + json.dumps(row) for row in rows)
     (src / "pokedex.ts").write_text(
