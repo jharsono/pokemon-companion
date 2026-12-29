@@ -35,6 +35,12 @@ The app saves the Pokémon and the order in `companion-state.json` next to
 `app.py`. On the next start it uses them, unless `--pokemon` or `--order` say
 otherwise.
 
+## Run it on the bar itself
+
+`app.py` runs on a computer and draws on the bar. The folder
+[`on-device/`](on-device/README.md) holds the same companion as an app that the
+bar runs alone. It needs firmware 1.3.1 or later.
+
 ## How it works
 
 `tools/convert_sprites.py` converts the GIFs to PNG frames once, at build
