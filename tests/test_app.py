@@ -451,7 +451,7 @@ def test_menu_opens_on_a_click_and_labels_the_pokemon(index, tmp_path):
     m = menu(index, tmp_path)
     assert m.update(stamped([("button", "ok")], 0.0), 0.0) is m.sprite
     assert m.open and m.screen == "choose"
-    label = m.label()
+    [label] = m.labels()
     assert label["type"] == "text" and label["text"] == "Pikachu"
     assert ID_RE.match(label["id"]) and label["id"] != app.ELEMENT_ID
     assert label["x"] == m.sprite.w + app.LABEL_GAP
@@ -467,6 +467,16 @@ def test_menu_start_also_opens_it(index, tmp_path):
     assert m.open
 
 
+def test_order_screen_stacks_a_small_title_over_the_selection(index, tmp_path):
+    m = menu(index, tmp_path)
+    m.update(stamped([("button", "ok"), ("button", "ok")], 0.0), 0.0)
+    top, bottom = m.labels()
+    assert top["id"] != bottom["id"] and ID_RE.match(top["id"])
+    assert (top["font"], bottom["font"]) == (app.TITLE_FONT, app.LABEL_FONT)
+    assert top["y"] < bottom["y"] and top["align"] == bottom["align"] == "top_left"
+    assert top["x"] == bottom["x"] == m.sprite.w + app.LABEL_GAP
+
+
 def test_menu_wheel_steps_through_the_list_and_wraps(index, tmp_path):
     slugs = sorted(index)
     m = menu(index, tmp_path, slugs[-1])
@@ -474,7 +484,7 @@ def test_menu_wheel_steps_through_the_list_and_wraps(index, tmp_path):
     assert m.update(stamped([("wheel", 1)], 1.0), 1.0).slug == slugs[0]
     assert m.update(stamped([("wheel", -1)], 2.0), 2.0).slug == slugs[-1]
     assert m.update(stamped([("wheel", -2)], 3.0), 3.0).slug == slugs[-3]
-    assert m.label()["text"] == index[slugs[-3]]["name"]
+    assert m.labels()[0]["text"] == index[slugs[-3]]["name"]
 
 
 def test_menu_wheel_does_nothing_while_closed(index, tmp_path):
@@ -565,9 +575,9 @@ def test_ordered_by_pokedex_number_keeps_variants_with_their_number(index):
 def test_menu_in_pokedex_order_prefixes_the_number(index, tmp_path):
     m = app.Menu(index, APP_DIR / "sprites", "pikachu", tmp_path / "state.json", order="number")
     m.update(stamped([("button", "ok")], 0.0), 0.0)
-    assert m.label()["text"] == "#025 Pikachu"
+    assert [l["text"] for l in m.labels()] == ["#025", "Pikachu"]
     assert m.update(stamped([("wheel", 1)], 1.0), 1.0).slug == "pikachu_female"
-    assert m.label()["text"] == "#025 Pikachu (Female)"
+    assert [l["text"] for l in m.labels()] == ["#025", "Pikachu (Female)"]
     assert m.update(stamped([("wheel", 1)], 2.0), 2.0).slug == "raichu"
     m.update(stamped([("button", "ok")], 3.0), 3.0)
     assert app.load_state(tmp_path / "state.json") == {"pokemon": "raichu", "order": "number"}
@@ -578,11 +588,11 @@ def test_menu_double_click_opens_the_order_screen_and_the_wheel_flips_it(index, 
     m.update(stamped([("button", "ok")], 0.0), 0.0)
     assert m.update(stamped([("button", "ok")], app.DOUBLE_CLICK), app.DOUBLE_CLICK) is None     # same sprite stays parked
     assert m.open and m.screen == "order"
-    assert m.label()["text"] == "Order: A to Z"
+    assert [l["text"] for l in m.labels()] == ["Sort by", "A to Z"]
     assert m.update(stamped([("wheel", 1)], 1.0), 1.0) is None
-    assert m.label()["text"] == "Order: by number"
+    assert [l["text"] for l in m.labels()] == ["Sort by", "Number"]
     assert m.update(stamped([("wheel", -1)], 1.5), 1.5) is None
-    assert m.label()["text"] == "Order: A to Z"
+    assert [l["text"] for l in m.labels()] == ["Sort by", "A to Z"]
     m.update(stamped([("wheel", 1)], 2.0), 2.0)
     assert m.update(stamped([("button", "start")], 3.0), 3.0) is m.sprite              # keeps it, closes
     assert not m.open
