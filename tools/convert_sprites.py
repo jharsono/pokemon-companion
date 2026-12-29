@@ -11,11 +11,13 @@ in `index.json` next to the frames, so the app can replay the same animation.
 
 Output layout: <out>/gen<N>/<slug>/<color>/<state>_<facing>_<i>.png plus
 <out>/index.json. The optional contact sheet puts the original frame next to
-every converted frame, enlarged, so a human can judge the conversion.
+every converted frame, enlarged, so a human can judge the conversion. It shows
+the converted frames as the panel lights them, not their raw values.
 """
 
 import argparse
 import json
+import math
 import re
 import sys
 from pathlib import Path
@@ -26,8 +28,16 @@ PANEL_H = 16
 COLORS = ("default",)
 STATES = ("idle", "walk")
 FACINGS = ("right", "left")
-RESAMPLE = {"nearest": Image.NEAREST, "box": Image.BOX}
+RESAMPLE = {"detail": None, "nearest": Image.NEAREST, "box": Image.BOX}     # detail: see fit_detail
 ALPHA_CUTOFF = 128           # the LEDs have no alpha: a pixel is on or off
+
+PANEL_GAMMA = 0.35           # the firmware lights an LED at value ** (1 / 0.35)
+SCREEN_GAMMA = 2.2           # the sprites are drawn for a screen: value ** 2.2
+DARK = 0.05                  # light below this counts as black
+OUTLINE_LIGHT = 0.3          # an outline's share of the light of the body beside it
+MIN_COVER = 0.25             # an output pixel covered less than this stays off
+DETAIL_FLOOR = 0.08          # the weight of a pixel that matches its surroundings
+NEIGHBOURS = ((1, 0), (-1, 0), (0, 1), (0, -1), (1, 1), (1, -1), (-1, 1), (-1, -1))
 
 SHEET_SCALE = 6              # enlargement of converted frames on the contact sheet
 SHEET_ORIG_SCALE = 3         # enlargement of the original frame on the sheet
@@ -96,6 +106,75 @@ def fit(image, bbox, size, resample):
     return scaled
 
 
+def _to_light(value):
+    return (value / 255) ** SCREEN_GAMMA
+
+
+def _brightness(light):
+    """Perceived brightness of a linear-light colour (Rec. 709 weights)."""
+    return 0.2126 * light[0] + 0.7152 * light[1] + 0.0722 * light[2]
+
+
+def _tint_outline(light):
+    """Give black silhouette pixels a dim shade of the body next to them.
+    Black on an unlit panel is a hole. A dim body colour still reads as an edge."""
+    tinted = dict(light)
+    for (x, y), colour in light.items():
+        inside = all((x + dx, y + dy) in light for dx, dy in NEIGHBOURS[:4])
+        if inside or _brightness(colour) > DARK:
+            continue
+        near = [light.get((x + dx * step, y + dy * step), (0, 0, 0))
+                for step in (1, 2) for dx, dy in NEIGHBOURS]
+        body = [c for c in near if _brightness(c) > DARK]
+        if body:
+            tinted[x, y] = tuple(OUTLINE_LIGHT * sum(c[i] for c in body) / len(body) for i in range(3))
+    return tinted
+
+
+def _overlaps(index, scale, limit):
+    """(source index, overlap) of every source pixel under output pixel `index`."""
+    start, end = index * scale, (index + 1) * scale
+    return [(i, min(end, i + 1) - max(start, i)) for i in range(int(start), min(limit, math.ceil(end)))]
+
+
+def fit_detail(image, bbox, size):
+    """Crop `image` to `bbox` and shrink it to `size`, with light levels for the
+    detail that the size loses.
+
+    Every output pixel blends the source pixels under it. A source pixel weighs
+    more the more it differs from its surroundings, so a one-pixel eye survives
+    (after Weber et al. 2016, "Rapid, Detail-Preserving Image Downscaling").
+    A partly covered pixel is dimmer, which softens the silhouette. The alpha
+    stays binary. The colours are values for the panel, too bright for a screen.
+    """
+    cropped = image.crop(bbox)
+    px = cropped.load()
+    light = _tint_outline({(x, y): tuple(_to_light(v) for v in px[x, y][:3])
+                           for y in range(cropped.height) for x in range(cropped.width)
+                           if px[x, y][3] >= ALPHA_CUTOFF})
+    # Blends use perceived values, or bright pixels would drown dark details.
+    seen = {at: tuple(v ** (1 / SCREEN_GAMMA) for v in colour) for at, colour in light.items()}
+    scale_x, scale_y = cropped.width / size[0], cropped.height / size[1]
+    out = Image.new("RGBA", size, (0, 0, 0, 0))
+    for y in range(size[1]):
+        for x in range(size[0]):
+            under = [(seen[sx, sy], w * h)
+                     for sy, h in _overlaps(y, scale_y, cropped.height)
+                     for sx, w in _overlaps(x, scale_x, cropped.width) if (sx, sy) in seen]
+            cover = sum(area for _, area in under) / (scale_x * scale_y)
+            if cover <= MIN_COVER:
+                continue
+            cx, cy = int((x + 0.5) * scale_x), int((y + 0.5) * scale_y)
+            around = [seen[cx + dx, cy + dy] for dy in range(-2, 3) for dx in range(-2, 3)
+                      if (cx + dx, cy + dy) in seen]
+            mean = [sum(c[i] for c in around) / len(around) for i in range(3)]
+            weights = [area * (DETAIL_FLOOR + math.dist(c, mean)) for c, area in under]
+            blend = [sum(c[i] * w for (c, _), w in zip(under, weights)) / sum(weights) for i in range(3)]
+            out.putpixel((x, y), tuple(round(255 * min(1, cover * v ** SCREEN_GAMMA) ** PANEL_GAMMA)
+                                       for v in blend) + (255,))
+    return out
+
+
 def _state_sources(src_dir, color):
     """Which GIF feeds each output state, and whether it must be mirrored."""
     sources = {}
@@ -109,12 +188,11 @@ def _state_sources(src_dir, color):
     return sources
 
 
-def convert_pokemon(src_dir, out_dir, gen, resample="nearest", data=None):
+def convert_pokemon(src_dir, out_dir, gen, resample="detail", data=None):
     """Convert one pokemon folder. Returns its index entry, or None if it has no GIFs."""
     src_dir = Path(src_dir)
     out_dir = Path(out_dir)
     slug = src_dir.name
-    filt = RESAMPLE[resample]
     colors = {}
     for color in COLORS:
         sources = _state_sources(src_dir, color)
@@ -133,7 +211,10 @@ def convert_pokemon(src_dir, out_dir, gen, resample="nearest", data=None):
             durations = []
             previous = None
             for im, duration in frames[state]:
-                frame = fit(im, bbox, size, filt)
+                if resample == "detail":
+                    frame = fit_detail(im, bbox, size)
+                else:
+                    frame = fit(im, bbox, size, RESAMPLE[resample])
                 if frame.tobytes() == previous:
                     # Some GIFs repeat a frame several times in a row. One
                     # longer frame saves the bar a redraw of the same picture.
@@ -160,7 +241,7 @@ def convert_pokemon(src_dir, out_dir, gen, resample="nearest", data=None):
     return entry
 
 
-def convert(source, out, gens, resample="nearest", only=None, sheet=None, data=None):
+def convert(source, out, gens, resample="detail", only=None, sheet=None, data=None):
     """Convert every pokemon of the given generations. Writes index.json and returns the index."""
     source = Path(source)
     out = Path(out)
@@ -187,6 +268,12 @@ def _on_black(im, scale):
     bg = Image.new("RGBA", im.size, (0, 0, 0, 255))
     bg.alpha_composite(im)
     return bg.convert("RGB").resize((im.width * scale, im.height * scale), Image.NEAREST)
+
+
+def _as_lit(im):
+    """The frame as the panel lights it, for a normal screen."""
+    lut = [round(255 * (v / 255) ** (1 / PANEL_GAMMA / SCREEN_GAMMA)) for v in range(256)]
+    return im.point(lut * 3 + list(range(256)))
 
 
 def _load_png(path):
@@ -226,7 +313,7 @@ def write_sheet(source, out, index, path):
                 img.paste(_on_black(o, SHEET_ORIG_SCALE), (x, y + row_h - SHEET_PAD - o.height * SHEET_ORIG_SCALE))
                 x += orig_w
             for c in cells:
-                img.paste(_on_black(c, SHEET_SCALE), (x, y + (PANEL_H - c.height) * SHEET_SCALE))
+                img.paste(_on_black(_as_lit(c), SHEET_SCALE), (x, y + (PANEL_H - c.height) * SHEET_SCALE))
                 x += cell_w
         target = path if page_no == 1 else path.with_name(f"{path.stem}-p{page_no}{path.suffix}")
         target.parent.mkdir(parents=True, exist_ok=True)
@@ -238,7 +325,8 @@ def main():
     p.add_argument("--source", required=True, help="path to vscode-pokemon/media")
     p.add_argument("--out", required=True, help="output sprites directory")
     p.add_argument("--gen", type=int, action="append", required=True, help="generation to convert (repeatable)")
-    p.add_argument("--resample", choices=sorted(RESAMPLE), default="nearest")
+    p.add_argument("--resample", choices=sorted(RESAMPLE), default="detail",
+                   help="how to shrink: detail (the default) blends lost pixels into light levels")
     p.add_argument("--sheet", help="write a review contact sheet PNG here (paged with -pN suffixes)")
     p.add_argument("--only", action="append", help="limit to these slugs (repeatable)")
     p.add_argument("--data", help="the extension's pokemon-data.ts for numbers and names "

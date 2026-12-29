@@ -146,8 +146,8 @@ def test_feet_sit_on_the_bottom_row(pikachu):
     assert min(lowest.values()) >= PANEL_H - 3
 
 
-def test_alpha_is_binary_for_both_resample_filters(media, tmp_path):
-    for resample in ("nearest", "box"):
+def test_alpha_is_binary_for_every_resample_filter(media, tmp_path):
+    for resample in cs.RESAMPLE:
         entry = cs.convert_pokemon(media / "gen1" / "pikachu", tmp_path / resample, gen=1, resample=resample)
         for im in _frames(tmp_path / resample, entry, "pikachu", "default", "walk_right"):
             assert set(im.getchannel("A").tobytes()) <= {0, 255}
@@ -165,6 +165,72 @@ def test_box_filter_does_not_darken_edges_with_transparent_neighbours():
     opaque = [px for px in out.get_flattened_data() if px[3] == 255]
     assert opaque
     assert all(max(abs(a - b) for a, b in zip(px[:3], yellow[:3])) <= 2 for px in opaque)
+
+
+def _solid(size, colour, margin=0):
+    im = Image.new("RGBA", size, (0, 0, 0, 0))
+    ImageDraw.Draw(im).rectangle((margin, margin, size[0] - 1 - margin, size[1] - 1 - margin), fill=colour)
+    return im
+
+
+def _detail(im, size):
+    return cs.fit_detail(im, (0, 0) + im.size, size)
+
+
+def test_detail_values_give_the_panel_the_light_a_screen_would_show():
+    out = _detail(_solid((8, 8), (200, 128, 90, 255)), (4, 4))
+    shown = [(v / 255) ** (1 / cs.PANEL_GAMMA) for v in out.getpixel((2, 2))[:3]]
+    meant = [(v / 255) ** cs.SCREEN_GAMMA for v in (200, 128, 90)]
+    assert shown == pytest.approx(meant, abs=0.01)
+
+
+def test_detail_keeps_a_one_pixel_eye():
+    src = _solid((24, 24), (240, 210, 60, 255))
+    src.putpixel((13, 10), (0, 0, 0, 255))
+    out = _detail(src, (16, 16))
+    body = sum(out.getpixel((3, 3))[:3])
+    eye = min(sum(px[:3]) for px in out.get_flattened_data())
+    assert eye < 0.6 * body
+
+
+def test_detail_blends_colours_that_share_a_pixel():
+    src = _solid((8, 8), (255, 0, 0, 255))
+    ImageDraw.Draw(src).rectangle((3, 0, 7, 7), fill=(0, 0, 255, 255))
+    r, _, b, _ = _detail(src, (4, 4)).getpixel((1, 2))
+    assert 0 < r < 255 and 0 < b < 255
+
+
+def test_detail_dims_a_partly_covered_edge():
+    src = _solid((8, 8), (255, 255, 255, 255), margin=1)
+    out = _detail(src, (4, 4))
+    assert 0 < out.getpixel((0, 2))[0] < out.getpixel((2, 2))[0]
+
+
+def test_detail_gives_a_black_outline_a_dim_body_colour():
+    src = _solid((16, 16), (0, 0, 0, 255))
+    ImageDraw.Draw(src).rectangle((1, 1, 14, 14), fill=(0, 200, 0, 255))
+    out = _detail(src, (16, 16))
+    r, g, b, a = out.getpixel((0, 8))
+    assert a == 255 and r == b == 0
+    assert 0 < g < out.getpixel((8, 8))[1]
+
+
+def test_detail_keeps_an_all_dark_sprite_dark():
+    out = _detail(_solid((8, 8), (0, 0, 0, 255)), (8, 8))
+    assert set(out.get_flattened_data()) == {(0, 0, 0, 255)}
+
+
+def test_detail_is_the_default(media, pikachu, tmp_path):
+    out, entry = pikachu
+    detail = cs.convert_pokemon(media / "gen1" / "pikachu", tmp_path, gen=1, resample="detail")
+    assert ([im.tobytes() for im in _frames(tmp_path, detail, "pikachu", "default", "walk_right")]
+            == [im.tobytes() for im in _frames(out, entry, "pikachu", "default", "walk_right")])
+
+
+def test_contact_sheet_shows_frames_as_the_panel_lights_them():
+    # The panel turns 128 into 14 % light, which a normal screen shows as 104.
+    lit = cs._as_lit(_solid((1, 1), (128, 0, 255, 255)))
+    assert lit.getpixel((0, 0)) == (104, 0, 255, 255)
 
 
 def test_index_entry_shape(pikachu):
