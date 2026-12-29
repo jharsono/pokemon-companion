@@ -1,6 +1,6 @@
 import { PANEL_H, PANEL_W, type Pokemon } from "./pokemon.ts";
 
-export const MENU_TIMEOUT = 8000; // ms without input before the menu closes
+export const MENU_TIMEOUT = 8000; // ms without input before the menu closes, unless the Setup page says otherwise
 export const DOUBLE_CLICK = 400; // ms between two clicks that open the order screen
 
 const NAME_FONT = "condensed"; // the narrowest font whose lowercase letters keep their holes
@@ -35,16 +35,18 @@ export class Menu {
   order: Order;
   private readonly dex: readonly Pokemon[];
   private readonly save: (choice: Choice) => void;
+  private readonly timeout: number;
   private list: Pokemon[];
   private screen: "closed" | "choose" | "order" = "closed";
   private before: { pokemon: Pokemon; order: Order };
   private openUntil = 0;
   private lastClick = -Infinity;
 
-  constructor(dex: readonly Pokemon[], saved: Choice, save: (choice: Choice) => void) {
+  constructor(dex: readonly Pokemon[], saved: Choice, save: (choice: Choice) => void, timeout = MENU_TIMEOUT) {
     const find = (slug: string) => dex.find((p) => p.slug === slug);
     this.dex = dex;
     this.save = save;
+    this.timeout = timeout;
     this.pokemon = find(saved.pokemon) ?? find(DEFAULT_POKEMON)!;
     this.order = saved.order;
     this.list = ordered(dex, saved.order);
@@ -66,7 +68,7 @@ export class Menu {
 
   turn(delta: number, now: number): void {
     if (!this.open) return;
-    this.openUntil = now + MENU_TIMEOUT;
+    this.openUntil = now + this.timeout;
     if (this.screen === "choose") {
       const n = this.list.length;
       this.pokemon = this.list[(this.list.indexOf(this.pokemon) + delta + n) % n]!;
@@ -115,7 +117,7 @@ export class Menu {
   private show(screen: "choose" | "order", now: number): void {
     if (!this.open) this.before = { pokemon: this.pokemon, order: this.order };
     this.screen = screen;
-    this.openUntil = now + MENU_TIMEOUT;
+    this.openUntil = now + this.timeout;
   }
 
   private setOrder(order: Order): void {

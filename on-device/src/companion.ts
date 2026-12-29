@@ -1,6 +1,6 @@
 import { FRAME_MS, FRAMES, PANEL_H, PANEL_W, type Pokemon } from "./pokemon.ts";
 
-export const WALK_SPEED = 6; // px/s
+export const WALK_SPEED = 6; // px/s, unless the Setup page says otherwise
 const IDLE_MS = [1000, 4000] as const; // how long one idle pause lasts
 const WALK_MS = [2000, 6000] as const; // how long one walk lasts
 const MIN_WAIT_MS = 10;
@@ -12,6 +12,7 @@ const MIN_WAIT_MS = 10;
 export class Companion {
   readonly pokemon: Pokemon;
   private readonly random: () => number;
+  private readonly speed: number;
   private x: number;
   private right: boolean;
   private walking = false;
@@ -19,9 +20,10 @@ export class Companion {
   private stateUntil = 0;
   private stateSince = 0;
 
-  constructor(pokemon: Pokemon, random: () => number, now: number) {
+  constructor(pokemon: Pokemon, random: () => number, now: number, speed = WALK_SPEED) {
     this.pokemon = pokemon;
     this.random = random;
+    this.speed = speed;
     this.x = Math.floor(random() * (PANEL_W - pokemon.w + 1));
     this.right = random() < 0.5;
     this.last = now;
@@ -50,7 +52,7 @@ export class Companion {
     if (now >= this.stateUntil) this.begin(!this.walking, now);
 
     if (this.walking) {
-      this.x += WALK_SPEED * seconds * (this.right ? 1 : -1);
+      this.x += this.speed * seconds * (this.right ? 1 : -1);
       const edge = PANEL_W - this.pokemon.w;
       if (this.x > edge) {
         this.x = edge;
@@ -66,16 +68,16 @@ export class Companion {
     return {
       id: "pokemon",
       type: "image",
-      path: `images/${this.pokemon.slug}-${pose}_${frame}.png`,
+      path: `appmeta/pokemon/${this.pokemon.slug[0]}/${this.pokemon.slug}-${pose}_${frame}.png`,
       x: Math.round(this.x),
       y: PANEL_H - this.pokemon.h,
     };
   }
 
-  /** Milliseconds until something on the panel can change. */
+  /** Milliseconds from `now` until something on the panel can change, after the moment of the last step. */
   wait(now: number): number {
-    const frameDue = FRAME_MS - ((now - this.stateSince) % FRAME_MS);
-    const pixelDue = this.walking ? 1000 / WALK_SPEED : Infinity;
-    return Math.max(MIN_WAIT_MS, Math.min(frameDue, pixelDue, this.stateUntil - now));
+    const frameDue = this.last + FRAME_MS - ((this.last - this.stateSince) % FRAME_MS);
+    const pixelDue = this.walking ? this.last + 1000 / this.speed : Infinity;
+    return Math.max(MIN_WAIT_MS, Math.min(frameDue, pixelDue, this.stateUntil) - now);
   }
 }
